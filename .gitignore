@@ -1,0 +1,9 @@
+target/
+.venv/
+__pycache__/
+fuzz/reports/
+postman/newman-report.xml
+schema-coverage.html
+*.log
+.env
+.schemathesis/

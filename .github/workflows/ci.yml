@@ -1,0 +1,156 @@
+name: api-quality
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      break_contract:
+        description: Build customers-service with the breaking change (shows the gate blocking)
+        type: boolean
+        default: false
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  VERSION: ${{ github.sha }}
+  BRANCH: ${{ github.head_ref || github.ref_name }}
+
+jobs:
+  consumer-contracts:
+    # Pact consumer tests run the gateway's real client classes against Pact mock servers. No stack needed.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: true }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21', cache: maven }
+      - name: Install the gateway classes (plain jar)
+        run: mvn -B -q -f petclinic/pom.xml -pl spring-petclinic-api-gateway -am install -DskipTests -Dspring-boot.repackage.skip=true -Dmaven.gitcommitid.skip=true
+      - name: Consumer pact tests
+        run: mvn -B -f api-tests/pom.xml test -Dgroups=pact-consumer
+      - uses: actions/upload-artifact@v4
+        with: { name: pacts, path: api-tests/target/pacts }
+
+  release-gate:
+    # Verify provider contracts against the real services, ask the broker, then run the API suites.
+    needs: consumer-contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: true }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21', cache: maven }
+      - uses: actions/download-artifact@v4
+        with: { name: pacts, path: api-tests/target/pacts }
+      - name: Build PetClinic images from the pinned submodule
+        env:
+          BREAK_CONTRACT: ${{ inputs.break_contract && '1' || '0' }}
+        run: docker compose build
+      - name: Start PetClinic and the Pact Broker
+        run: docker compose --profile broker up -d --wait --wait-timeout 600
+      - name: Install the gateway classes (plain jar)
+        run: mvn -B -q -f petclinic/pom.xml -pl spring-petclinic-api-gateway -am install -DskipTests -Dspring-boot.repackage.skip=true -Dmaven.gitcommitid.skip=true
+      - name: Publish consumer pacts
+        run: scripts/ci/pact.sh publish "$VERSION" "$BRANCH"
+      - name: Verify providers and publish results
+        run: >
+          mvn -B -f api-tests/pom.xml test -Dgroups=pact-provider
+          -Dpact.verifier.publishResults=true -Dpact.provider.version="$VERSION" -Dpact.provider.branch="$BRANCH"
+          || echo "::warning::provider verification failed; can-i-deploy decides"
+      - name: can-i-deploy (release gate)
+        run: scripts/ci/pact.sh can-i-deploy "$VERSION"
+      - name: REST Assured API suite
+        run: mvn -B -f api-tests/pom.xml test -Dgroups=api
+      - name: Postman collection (Newman)
+        run: >
+          docker run --rm --network petclinic_default -v "$PWD/postman:/etc/newman" postman/newman:6.1.3-alpine
+          run petclinic.postman_collection.json -e compose.postman_environment.json
+          --reporters cli,junit --reporter-junit-export /etc/newman/newman-report.xml
+      - name: Record deployment
+        if: github.ref == 'refs/heads/main'
+        run: scripts/ci/pact.sh record-deployment "$VERSION" production
+      - name: Test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-reports
+          path: |
+            api-tests/target/surefire-reports
+            postman/newman-report.xml
+      - name: Service logs on failure
+        if: failure()
+        run: docker compose logs --tail 80 customers-service visits-service api-gateway
+
+  gate-self-test:
+    # Proves the gate works: with a breaking provider change, can-i-deploy must say no.
+    needs: consumer-contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: true }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21', cache: maven }
+      - uses: actions/download-artifact@v4
+        with: { name: pacts, path: api-tests/target/pacts }
+      - name: Build with the breaking change (telephone renamed to phone)
+        run: BREAK_CONTRACT=1 docker compose build
+      - name: Start
+        run: docker compose --profile broker up -d --wait --wait-timeout 600
+      - name: Install the gateway classes (plain jar)
+        run: mvn -B -q -f petclinic/pom.xml -pl spring-petclinic-api-gateway -am install -DskipTests -Dspring-boot.repackage.skip=true -Dmaven.gitcommitid.skip=true
+      - name: Publish pacts, verify providers
+        run: |
+          scripts/ci/pact.sh publish "$VERSION" "$BRANCH"
+          mvn -B -f api-tests/pom.xml test -Dgroups=pact-provider -Dpact.verifier.publishResults=true \
+            -Dpact.provider.version="$VERSION" -Dpact.provider.branch="$BRANCH" || true
+      - name: can-i-deploy must block
+        run: |
+          if scripts/ci/pact.sh can-i-deploy "$VERSION"; then
+            echo "::error::the gate allowed a breaking change"; exit 1
+          fi
+          echo "Gate blocked the breaking change, as it should." >> "$GITHUB_STEP_SUMMARY"
+
+  fuzz-and-known-bugs:
+    # Report-only while BUG-001..008 are open (docs/bugs). Runs on its own stack: fuzzing writes data.
+    needs: consumer-contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: true }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21', cache: maven }
+      - uses: astral-sh/setup-uv@v6
+      - name: Build and start PetClinic
+        run: docker compose build && docker compose up -d --wait --wait-timeout 600
+      - name: Install the gateway classes (plain jar)
+        run: mvn -B -q -f petclinic/pom.xml -pl spring-petclinic-api-gateway -am install -DskipTests -Dspring-boot.repackage.skip=true -Dmaven.gitcommitid.skip=true
+      - name: Known-bug suite (each test asserts the fixed behavior)
+        run: mvn -B -f api-tests/pom.xml test -Dgroups=known-bug -DexcludedGroups=none || true
+      - name: Property tests (pytest + Schemathesis)
+        working-directory: fuzz
+        run: uv run --frozen pytest --junitxml=reports/properties.xml || true
+      - name: Schemathesis fuzzing (all operations, seed 20261214)
+        run: |
+          mkdir -p fuzz/reports
+          for s in customers:8081 visits:8082 vets:8083; do n=${s%:*}
+            docker run --rm --network petclinic_default -v "$PWD:/work" -w /work schemathesis/schemathesis:4.36.0 \
+              run contracts/openapi/$n-service.json --url http://$n-service:${s#*:} --checks all --max-examples 50 \
+              --seed 20261214 --continue-on-failure --report junit --report-junit-path fuzz/reports/$n.xml > fuzz/reports/$n.txt 2>&1 || true
+            { echo "### $n-service"; echo '```'; sed -n '/^Failures:/,/^$/p' fuzz/reports/$n.txt; grep -E "generated, .* (found|failures)" fuzz/reports/$n.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fuzz-reports
+          path: |
+            fuzz/reports
+            api-tests/target/surefire-reports
