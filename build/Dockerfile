@@ -5,7 +5,7 @@ ARG BREAK_CONTRACT=0
 WORKDIR /src
 COPY petclinic/ ./
 COPY build/add-springdoc.sh build/break-contract.sh /tmp/
-RUN --mount=type=cache,target=/root/.m2 \
+RUN --mount=type=cache,target=/root/.m2,sharing=locked \
     sed -i "s/\r$//" mvnw && SPRINGDOC_VERSION=$SPRINGDOC_VERSION sh /tmp/add-springdoc.sh \
     && if [ "$BREAK_CONTRACT" = "1" ]; then sh /tmp/break-contract.sh; fi \
     && ./mvnw -B -q -DskipTests -Dmaven.gitcommitid.skip=true package \

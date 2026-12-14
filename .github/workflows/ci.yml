@@ -145,7 +145,8 @@ jobs:
             docker run --rm --network petclinic_default -v "$PWD:/work" -w /work schemathesis/schemathesis:4.36.0 \
               run contracts/openapi/$n-service.json --url http://$n-service:${s#*:} --checks all --max-examples 50 \
               --seed 20261214 --continue-on-failure --report junit --report-junit-path fuzz/reports/$n.xml > fuzz/reports/$n.txt 2>&1 || true
-            { echo "### $n-service"; echo '```'; sed -n '/^Failures:/,/^$/p' fuzz/reports/$n.txt; grep -E "generated, .* (found|failures)" fuzz/reports/$n.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            { echo "### $n-service"; echo '```'; sed -n '/^Failures:/,/^$/p' fuzz/reports/$n.txt || true
+              grep -E "generated, " fuzz/reports/$n.txt || tail -5 fuzz/reports/$n.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           done
       - uses: actions/upload-artifact@v4
         if: always()
