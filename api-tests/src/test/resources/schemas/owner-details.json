@@ -1,0 +1,27 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "OwnerDetails (api-gateway aggregate)",
+  "type": "object",
+  "required": ["id", "firstName", "lastName", "pets"],
+  "properties": {
+    "id": { "type": "integer" },
+    "pets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "type", "visits"],
+        "properties": {
+          "type": { "type": "object", "required": ["name"] },
+          "visits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "petId", "date", "description"],
+              "properties": { "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" } }
+            }
+          }
+        }
+      }
+    }
+  }
+}
