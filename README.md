@@ -33,6 +33,16 @@ Showcase project (not client work). API tests, consumer-driven contracts, OpenAP
 
 Each has a curl reproduction, cause, fix and a `known-bug` test that asserts the fixed behavior.
 
+## Screenshots
+Local run of the pinned stack. The upstream chat widget is hidden: its AI service is not part of this stack.
+
+| | |
+|---|---|
+| ![Owners](docs/screenshots/01-owners.png) **System under test:** owners list through the gateway | ![Owner](docs/screenshots/02-owner-detail.png) **Gateway join:** owner from customers-service + visits from visits-service |
+| ![Vets](docs/screenshots/03-vets.png) **Vets** from vets-service | ![Eureka](docs/screenshots/04-eureka.png) **Eureka:** 4 services registered |
+| ![Broker](docs/screenshots/05-pact-broker.png) **Pact Broker:** gateway pacts with customers and visits | ![Matrix](docs/screenshots/06-can-i-deploy-matrix.png) **can-i-deploy matrix:** real provider verified (green), deliberately broken build rejected (red) |
+| ![Pact](docs/screenshots/07-pact-visits.png) **Pact** gateway -> visits-service, 2 interactions with provider states | |
+
 ## The release gate
 
 ![Sequence](docs/diagrams/05-sequence.png)
