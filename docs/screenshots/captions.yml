@@ -1,0 +1,7 @@
+01-owners.png: "System under test: owners list through the gateway"
+02-owner-detail.png: "Gateway join: owner from customers-service + visits from visits-service"
+03-vets.png: "Vets from vets-service"
+04-eureka.png: "Eureka: 4 services registered"
+05-pact-broker.png: "Pact Broker: gateway pacts with customers and visits"
+06-can-i-deploy-matrix.png: "can-i-deploy matrix: real provider verified (green), deliberately broken build rejected (red)"
+07-pact-visits.png: "Pact gateway -> visits-service, 2 interactions with provider states"
